@@ -1,0 +1,36 @@
+name: sincronizar
+on:
+  schedule:
+    - cron: "17 10 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sincronizar
+  cancel-in-progress: false
+jobs:
+  sincronizar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Baixar arquivos do site
+        run: |
+          set -euo pipefail
+          base="https://wattcerto.com.br/dados"
+          for a in tarifas_b1_historico.csv tarifas_b1_residencial.csv tarifas_b1_tarifa_social.csv tarifas_b1_branca.csv bandeiras.csv reajustes.csv qualidade_distribuidoras.csv solar_municipios.csv tarifas_b1_fio_b.csv tarifas_b2_b3.csv tarifas_grupo_a.csv LICENCA.txt; do
+            curl -fsSL --retry 3 --max-time 60 -o "novo_$a" "$base/$a"
+            # Não aceita arquivo vazio nem página HTML no lugar do dado
+            test -s "novo_$a"
+            if head -c 200 "novo_$a" | grep -qi "<html"; then echo "resposta inesperada em $a"; exit 1; fi
+            mv "novo_$a" "$a"
+          done
+      - name: Gravar se mudou
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "sem mudança"; exit 0; fi
+          git commit -m "dados: atualização de $(date -u +%Y-%m-%d)"
+          git push
